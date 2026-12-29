@@ -892,7 +892,8 @@ jobs:
             ./SignOutput/rustdesk-*.exe
 
   build-rustdesk-ios:
-    if: ${{ inputs.upload-artifact }}
+    # Upstream never publishes the IPA; skipping it frees scarce macOS arm64 runners for the DMG.
+    if: false
     name: build rustdesk ios ipa
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -1486,15 +1487,18 @@ jobs:
       - build-for-macOS
       - build-for-windows-flutter
     runs-on: ubuntu-latest
-    if: ${{ inputs.upload-artifact }}
+    # Still package whichever macOS DMGs were built when a macOS arm64 runner is unavailable.
+    if: ${{ !cancelled() && inputs.upload-artifact && needs.build-for-windows-flutter.result == 'success' }}
     steps:
       - name: Download artifacts
+        continue-on-error: true
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: rustdesk-unsigned-macos-x86_64
           path: ./
 
       - name: Download Artifacts
+        continue-on-error: true
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: rustdesk-unsigned-macos-aarch64
@@ -1521,11 +1525,17 @@ jobs:
 
       - name: Combine unsigned app
         run: |
+          shopt -s nullglob
+          dmgs=(*.dmg)
+          if [[ ${#dmgs[@]} -eq 0 ]]; then
+            echo "::error::No unsigned macOS DMG was built"
+            exit 1
+          fi
           packer_template=()
           if [[ "$SIGN_BASE_URL" != '-2' ]]; then
             packer_template=(packer-template)
           fi
-          tar czf rustdesk-${{ env.VERSION }}-unsigned.tar.gz *.dmg windows-x86_64 msi-template "${packer_template[@]}"
+          tar czf rustdesk-${{ env.VERSION }}-unsigned.tar.gz "${dmgs[@]}" windows-x86_64 msi-template "${packer_template[@]}"
 
       - name: Publish unsigned app
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
