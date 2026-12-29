@@ -1018,6 +1018,11 @@ jobs:
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_UPGRADE: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -1091,7 +1096,25 @@ jobs:
 
       - name: Install build runtime
         run: |
-          brew install llvm create-dmg
+          # Homebrew may lack Intel macOS bottles and rebuild LLVM's dependencies from source.
+          developer_dir="$(xcode-select -p)"
+          libclang_dir=""
+          for candidate in \
+            "$developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/lib" \
+            "$developer_dir/usr/lib"; do
+            if [[ -f "$candidate/libclang.dylib" ]]; then
+              libclang_dir="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$libclang_dir" ]]; then
+            echo "::error::Xcode libclang.dylib was not found under $developer_dir"
+            exit 1
+          fi
+          echo "LIBCLANG_PATH=$libclang_dir" >> "$GITHUB_ENV"
+          if ! command -v create-dmg &>/dev/null; then
+            brew install create-dmg
+          fi
           # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
